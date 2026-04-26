@@ -1,0 +1,46 @@
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Python
+__pycache__/
+**/__pycache__/**
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+dist/
+build/
+eggs/
+
+# 虚拟环境
+.venv/
+venv/
+ENV/
+
+# 日志
+logs/
+*.log
+
+# 配置文件（敏感信息）
+config/smart_talk_config.py
+.env
+
+# 测试
+.pytest_cache/
+.coverage
+htmlcov/
+
+# 其他
+.DS_Store
+Thumbs.db
+*.tmp
+lib
+*/lib
+
+
+
+

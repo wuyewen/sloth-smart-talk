@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sloth-smart-talk"
+version = "2.0.0"
+description = "智能问数系统 - 基于大模型对自然语言生成sql查询数据并数表展示"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.9"
+authors = [
+    {name = "小武", email = "work.wuyw@foxmail.com"}
+]
+
+[project.urls]
+Homepage = "https://github.com/wuyewen/sloth-smart-talk"
+Repository = "https://github.com/wuyewen/sloth-smart-talk"
+Documentation = "https://github.com/wuyewen/sloth-smart-talk#readme"

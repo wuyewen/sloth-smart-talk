@@ -1,0 +1,32 @@
+[
+  {
+    "exec_date": "2026-04-21",
+    "total_executions": 156,
+    "success_count": 142,
+    "failed_count": 14
+  },
+  {
+    "exec_date": "2026-04-20",
+    "total_executions": 189,
+    "success_count": 175,
+    "failed_count": 14
+  },
+  {
+    "exec_date": "2026-04-19",
+    "total_executions": 201,
+    "success_count": 188,
+    "failed_count": 13
+  },
+  {
+    "exec_date": "2026-04-18",
+    "total_executions": 178,
+    "success_count": 165,
+    "failed_count": 13
+  },
+  {
+    "exec_date": "2026-04-17",
+    "total_executions": 195,
+    "success_count": 180,
+    "failed_count": 15
+  }
+]

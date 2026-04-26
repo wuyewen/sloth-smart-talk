@@ -1,0 +1,14 @@
+streamlit
+matplotlib
+pymysql
+mysql-connector-python
+streamlit_echarts
+openai
+langgraph
+langchain_core
+langchain_neo4j
+langchain_openai
+pyvis
+apscheduler
+fastapi
+uvicorn

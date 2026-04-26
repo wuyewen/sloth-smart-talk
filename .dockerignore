@@ -1,0 +1,10 @@
+.idea
+__pycache__/
+**/__pycache__/**
+logs/**
+lib
+*/lib
+.env
+.venv/**
+
+

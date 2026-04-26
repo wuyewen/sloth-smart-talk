@@ -1,0 +1,26 @@
+# 项目配置文件
+
+## 数据库配置-Mysql
+DATABASE_HOST = "localhost"
+DATABASE_PORT = "3306"
+DATABASE_USER = "root"
+DATABASE_PASSWORD = "root"
+DATABASE_DATABASE = "demo"
+
+## 大模型配置
+OPENAI_MODEL_NAME = "qwen3.6-plus"
+OPENAI_MODEL_URL = "http://localhost:8000/v1"
+OPENAI_MODEL_KEY = "sk-1234567890"
+
+
+## api 端口
+API_PORT = 7851
+## 页面端口
+WEB_PORT = 7850
+
+## 服务器配置
+SERVER_IP = "localhost"
+STREAMLIT_IP = "0.0.0.0"
+
+# 失败重试次数
+FAIL_RETRY_COUNT = 3

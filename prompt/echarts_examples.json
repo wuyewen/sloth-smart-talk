@@ -1,0 +1,22 @@
+[
+  {
+    "input": "最近有哪些Saga执行失败了？",
+    "result": "",
+    "options": ""
+  },
+  {
+    "input": "各个步骤的成功率是多少？",
+    "result": "",
+    "options": ""
+  },
+  {
+    "input": "过去一周Saga执行趋势如何？",
+    "result": "",
+    "options": ""
+  },
+  {
+    "input": "哪个Saga的补偿操作最多？",
+    "result": "",
+    "options": ""
+  }
+]
