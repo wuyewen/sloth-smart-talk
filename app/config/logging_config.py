@@ -18,8 +18,8 @@ LOG_BACKUP_MAX_COUNT = 10
 
 
 # ========== 路径配置 ==========
-current_dir = Path(__file__).resolve().parent          # config 目录
-BASE_DIR = current_dir.parent                           # 项目根目录
+current_dir = Path(__file__).resolve().parent          # app/config 目录
+BASE_DIR = current_dir.parent.parent                   # 项目根目录
 LOG_DIR = BASE_DIR / LOG_DIR                             # logs 目录
 LOG_DIR.mkdir(exist_ok=True)
 
@@ -96,24 +96,16 @@ def setup_logging():
     handler.setFormatter(formatter)
     handler.setLevel(logging.INFO)
 
-    # 获取 uvicorn 和根日志记录器
-    uvicorn_logger = logging.getLogger("uvicorn")
-    uvicorn_access = logging.getLogger("uvicorn.access")
+    # 获取根日志记录器
     root_logger = logging.getLogger()
 
     # 清空已有 handler，避免重复
     root_logger.handlers.clear()
-    uvicorn_logger.handlers.clear()
-    uvicorn_access.handlers.clear()
 
     # 添加自定义 handler
     root_logger.addHandler(handler)
-    uvicorn_logger.addHandler(handler)
-    uvicorn_access.addHandler(handler)
 
     root_logger.setLevel(logging.INFO)
-    uvicorn_logger.setLevel(logging.INFO)
-    uvicorn_access.setLevel(logging.INFO)
 
 # 在应用启动时调用
 def init_logging_and_scheduler():

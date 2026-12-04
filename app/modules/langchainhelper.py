@@ -1,9 +1,16 @@
 import json
+import sys
+from pathlib import Path
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from langchain_core.callbacks import StdOutCallbackHandler
 from langchain_core.prompts import FewShotPromptTemplate, PromptTemplate
 from langchain_openai import ChatOpenAI
-from config.smart_talk_config import OPENAI_MODEL_NAME, OPENAI_MODEL_URL, OPENAI_MODEL_KEY
+from app.config.smart_talk_config import OPENAI_MODEL_NAME, OPENAI_MODEL_URL, OPENAI_MODEL_KEY
+
+PROMPT_DIR = Path(__file__).resolve().parent.parent / "prompt"
 
 
 def create_llm():
@@ -22,10 +29,10 @@ def create_llm():
 
 def mysql_prompt_init():
     mysql_system_prompt = 0
-    with open("prompt/mysql_system.md", 'r', encoding='utf-8') as f:
+    with open(PROMPT_DIR / "mysql_system.md", 'r', encoding='utf-8') as f:
         mysql_system_prompt = f.read()
 
-    with open("prompt/mysql_examples.json", 'r', encoding='utf-8') as f:
+    with open(PROMPT_DIR / "mysql_examples.json", 'r', encoding='utf-8') as f:
         mysql_examples = json.loads(f.read())
 
     example_prompt = PromptTemplate(
@@ -46,20 +53,20 @@ def mysql_prompt_init():
 
 def create_echarts_prompt():
     echarts_system_prompt = 0
-    with open("prompt/echarts_system.md", 'r', encoding='utf-8') as f:
+    with open(PROMPT_DIR / "echarts_system.md", 'r', encoding='utf-8') as f:
         echarts_system_prompt = f.read()
 
     # 加载 saga 趋势图表配置和数据
     options_saga_trend = 0
-    with open("prompt/echarts_saga_trend.json", 'r', encoding='utf-8') as f:
+    with open(PROMPT_DIR / "echarts_saga_trend.json", 'r', encoding='utf-8') as f:
         options_saga_trend = json.loads(f.read())
 
     result_saga_trend = 0
-    with open("prompt/saga_trend_result.json", 'r', encoding='utf-8') as f:
+    with open(PROMPT_DIR / "saga_trend_result.json", 'r', encoding='utf-8') as f:
         result_saga_trend = json.loads(f.read())
 
     examples = 0
-    with open("prompt/echarts_examples.json", 'r', encoding='utf-8') as f:
+    with open(PROMPT_DIR / "echarts_examples.json", 'r', encoding='utf-8') as f:
         examples = json.loads(f.read())
 
     # 为所有示例分配相同的模板（saga 趋势图）
@@ -92,7 +99,7 @@ def create_echarts_chain():
 def get_optimizer_chain():
     optimizer_llm = create_llm()
     optimizer_prompt = 0
-    with open("prompt/optimizer.md", 'r', encoding='utf-8') as f:
+    with open(PROMPT_DIR / "optimizer.md", 'r', encoding='utf-8') as f:
         optimizer_prompt = f.read()
     optimizer_prompt = PromptTemplate(
         input_variables=["question", "mysql", "sql_result"],

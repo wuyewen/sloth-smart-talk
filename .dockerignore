@@ -6,5 +6,6 @@ lib
 */lib
 .env
 .venv/**
-
-
+web/node_modules/**
+web/dist/**
+web/*.tsbuildinfo

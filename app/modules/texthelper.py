@@ -2,7 +2,6 @@ import json
 import re
 from datetime import datetime, date
 from decimal import Decimal
-import streamlit.components.v1 as components
 
 
 def type_serializer(value):
@@ -53,19 +52,4 @@ def extract_object_from_response(response, type_string="json"):
         # sql, cypher, mysql 等直接返回清理后的纯字符串
         return extracted
 
-
-
-def copy_str_by_button(input_string):
-    components.html(f"""
-        <input type="text" value="{input_string}" id="myInput" readonly style="width: 300px; padding: 5px;">
-        <button onclick="copyText()" style="margin-left:10px;">复制</button>
-        <script>
-        function copyText() {{
-            var copyText = document.getElementById("myInput");
-            copyText.select();
-            copyText.setSelectionRange(0, 99999); // For mobile devices
-            document.execCommand("copy");
-        }}
-        </script>
-    """, height=40)
 

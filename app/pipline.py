@@ -1,12 +1,17 @@
+import sys
 from typing import TypedDict
 import logging
+from pathlib import Path
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from langgraph.graph import StateGraph, END
-from modules.langchainhelper import create_echarts_chain, get_optimizer_chain
-from modules.mysqlhelper import create_mysql_chain, MySqlDB
-from modules.texthelper import extract_object_from_response
-from config.smart_talk_config import FAIL_RETRY_COUNT
-from config.logging_config import init_logging_and_scheduler
+from app.modules.langchainhelper import create_echarts_chain, get_optimizer_chain
+from app.modules.mysqlhelper import create_mysql_chain, MySqlDB
+from app.modules.texthelper import extract_object_from_response
+from app.config.smart_talk_config import FAIL_RETRY_COUNT
+from app.config.logging_config import init_logging_and_scheduler
 
 # 初始化日志配置
 scheduler = init_logging_and_scheduler()

@@ -1,10 +1,15 @@
 import logging
+import sys
+from pathlib import Path
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import mysql.connector
 
-from modules.langchainhelper import (create_llm, mysql_prompt_init)
-from modules.texthelper import custom_json_serializer, extract_object_from_response
-from config.smart_talk_config import DATABASE_HOST, DATABASE_PORT, DATABASE_USER, DATABASE_PASSWORD, DATABASE_DATABASE
+from app.modules.langchainhelper import (create_llm, mysql_prompt_init)
+from app.modules.texthelper import custom_json_serializer, extract_object_from_response
+from app.config.smart_talk_config import DATABASE_HOST, DATABASE_PORT, DATABASE_USER, DATABASE_PASSWORD, DATABASE_DATABASE
 # 获取 logger 实例
 logger = logging.getLogger(__name__)
 

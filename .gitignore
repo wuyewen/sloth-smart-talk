@@ -26,8 +26,13 @@ logs/
 *.log
 
 # 配置文件（敏感信息）
-config/smart_talk_config.py
+app/config/smart_talk_config.py
 .env
+
+# Node / 前端构建
+web/node_modules/
+web/dist/
+web/*.tsbuildinfo
 
 # 测试
 .pytest_cache/

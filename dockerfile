@@ -1,21 +1,23 @@
-# 选择基础镜像，python版本自己选，比如3.10
-FROM python:3.10-slim
+# 第一阶段：构建前端静态资源
+FROM node:20-alpine AS frontend
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+COPY web/ ./
+RUN npm run build
 
-# 设置工作目录
+# 第二阶段：运行后端，并由后端托管前端资源
+FROM python:3.10-slim
 WORKDIR /app
 
-# 复制依赖文件并安装（利用 Docker 缓存层）
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 
-# 复制项目文件
 COPY . .
+COPY --from=frontend /web/dist ./web/dist
 
-# 创建日志目录
 RUN mkdir -p logs
 
-# 暴露端口
-EXPOSE 7850 7851
+EXPOSE 7850
 
-# 运行程序
-CMD ["python", "run.py", "--mode", "all"]
+CMD ["python", "run.py"]

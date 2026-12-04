@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sloth-smart-talk"
-version = "2.0.0"
+version = "2.0.1"
 description = "智能问数系统 - 基于大模型对自然语言生成sql查询数据并数表展示"
 readme = "README.md"
 license = {text = "MIT"}
