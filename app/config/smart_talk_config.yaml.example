@@ -1,0 +1,74 @@
+# 基础设施配置。业务数据（会话、MCP Server、模型配置等）保存在数据库中。
+server:
+  host: 0.0.0.0  # 服务监听地址，0.0.0.0 表示监听所有网卡
+  port: 7850  # 服务监听端口
+  allowed_ips: ["127.0.0.1", "::1"]  # 允许访问的来源 IP 白名单，默认仅本机
+
+database:
+  # sqlite / mysql / postgresql
+  driver: sqlite  # 数据库方言：sqlite / mysql / postgresql
+  path: data/smart_talk.db  # SQLite 数据库路径，相对路径以项目根目录为基准
+  # host: localhost
+  # port: 3306
+  # database: smart_talk
+  # username: smart_talk
+  # password: ${DB_PASSWORD}
+  pool_size: 20  # 连接池常驻连接数（MySQL/PostgreSQL 生效）
+  max_overflow: 10  # 连接池允许额外创建的连接数
+
+security:
+  encryption_key_env: SMART_TALK_ENCRYPTION_KEY  # 加密密钥从该环境变量读取
+  encryption_key_id: k1  # 密文中携带的 Key ID，便于密钥轮换
+  # 生产环境请务必配置用户与 API Token，并将 allow_anonymous 设为 false
+  allow_anonymous: true  # 允许匿名访问，生产环境应设为 false
+  allow_private_networks: false  # SSRF 校验默认拒绝私网目标
+  # 仅当确有本机 MCP Server 时按需放行；留空表示不信任任何私网/回环目标
+  allow_private_cidrs: []  # 显式放行的私网 CIDR
+  allowed_stdio_commands: ["python", "python3", "node", "npx"]  # STDIO 启动命令白名单
+  users: []  # 用户列表，API Token 通过环境变量注入
+  # users:
+  #   - user_id: u-admin
+  #     username: admin
+  #     role: admin
+  #     api_token: ${SMART_TALK_ADMIN_TOKEN}
+
+llm:
+  provider: openai  # 模型提供方
+  model_name: ${SMART_TALK_MODEL_NAME:-gpt-4o-mini}  # 默认模型名，可通过环境变量覆盖
+  api_base: ${SMART_TALK_API_BASE:-http://localhost:8000/v1}  # 兼容 OpenAI 的接口地址
+  api_key: ${SMART_TALK_API_KEY:-sk-local}  # API Key 通过环境变量注入，避免明文入配置
+  temperature: 0.1  # 采样温度，值越低结果越稳定
+  context_window: 128000  # 模型上下文窗口，TokenBudget 据此计算压缩水位
+
+agent:
+  max_iterations: 8  # 单次运行最大推理轮数
+  max_tool_calls: 16  # 单次运行最多调用工具的次数
+  max_parallel_tools: 5  # 可并行的工具调用数上限
+  tool_timeout_ms: 15000  # 单个工具调用超时（毫秒）
+  max_run_duration_ms: 120000  # 单次运行总时长上限（毫秒）
+  max_retries: 2  # 参数错误等场景的重试次数
+  max_tokens_per_run: 100000  # 单次运行 Token 总预算
+  max_input_context_tokens: 60000  # 输入上下文上限，超出前触发压缩
+  max_user_concurrency: 3  # 单用户并发运行上限
+  max_server_concurrency: 5  # 单服务端并发调用上限
+
+context:
+  raw_window_turns: 5  # 压缩后保留的最近对话轮数
+  summary_max_tokens: 1500  # 滚动摘要最大 Token 数
+  compression_threshold: 0.75  # 达到输入预算该比例时触发压缩
+  tool_result_max_tokens: 4000  # 工具结果直接进入上下文的 Token 上限
+  tool_result_max_bytes: 12288  # 工具结果直接进入上下文的字节上限
+  sample_rows: 5  # 快照截断后随摘要返回的样本行数
+  summary_timeout_ms: 5000  # 摘要生成超时（毫秒），超时走降级
+  snapshot_ttl_hours: 168  # 工具结果快照保留时长（小时）
+  conversation_ttl_days: 90  # 会话保留天数
+  trace_ttl_days: 90  # 执行轨迹保留天数
+  approval_ttl_days: 90  # 审批记录保留天数
+
+mcp:
+  default_timeout_ms: 15000  # MCP 请求默认超时（毫秒）
+  failure_threshold: 5  # 熔断触发的连续失败次数
+  open_duration_seconds: 60  # 熔断打开后保持的时间（秒）
+  half_open_probe: 1  # 半开状态允许的探测请求数
+  max_cached_tools: 128  # 缓存的工具定义数量上限
+  refresh_interval_seconds: 0  # 工具列表刷新间隔（秒），0 表示不按固定间隔刷新

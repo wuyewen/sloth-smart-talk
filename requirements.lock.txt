@@ -1,0 +1,21 @@
+# 验证环境锁定版本（Python 3.12 / 2026-12-07）
+# 升级依赖后请重新执行 python3 -m pip freeze > requirements.lock.txt
+anyio==4.13.0
+APScheduler==3.11.3
+cryptography==46.0.5
+fastapi==0.135.2
+httpx==0.28.1
+langchain-core==1.9.0
+langchain-openai==1.8.6
+langgraph==1.2.25
+openai==3.63.0
+pydantic==2.12.3
+PyMySQL==1.2.4
+PyYAML==6.0.3
+SQLAlchemy==2.1.9
+starlette==0.52.1
+tiktoken==0.14.0
+uvicorn==0.42.0
+psycopg2-binary==2.9.10
+pytest==8.4.1
+pytest-asyncio==1.1.0

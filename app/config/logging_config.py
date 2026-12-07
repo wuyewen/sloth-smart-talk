@@ -21,7 +21,7 @@ LOG_BACKUP_MAX_COUNT = 10
 current_dir = Path(__file__).resolve().parent          # app/config 目录
 BASE_DIR = current_dir.parent.parent                   # 项目根目录
 LOG_DIR = BASE_DIR / LOG_DIR                             # logs 目录
-LOG_DIR.mkdir(exist_ok=True)
+os.makedirs(LOG_DIR, exist_ok=True)
 
 LOG_MAX_BYTES = LOG_FILE_SIZE      # 200MB
 LOG_BACKUP_COUNT = LOG_BACKUP_MAX_COUNT                   # 同一天内最多保留的轮转文件数

@@ -4,11 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sloth-smart-talk"
-version = "2.0.1"
-description = "智能问数系统 - 基于大模型对自然语言生成sql查询数据并数表展示"
+version = "3.0.0"
+description = "基于 LangGraph + MCP 的企业级智能问数 Agent 平台"
 readme = "README.md"
 license = {text = "MIT"}
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 authors = [
     {name = "小武", email = "work.wuyw@foxmail.com"}
 ]
