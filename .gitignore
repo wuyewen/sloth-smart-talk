@@ -25,8 +25,15 @@ ENV/
 logs/
 *.log
 
+# 本地数据库与快照
+data/
+*.db
+
+# 测试（开发时经常写一些，稳定版本再提交核心测试）
+tests/
+
 # 配置文件（敏感信息）
-app/config/smart_talk_config.py
+app/config/smart_talk_config.yaml
 .env
 
 # Node / 前端构建
