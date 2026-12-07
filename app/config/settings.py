@@ -19,6 +19,19 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 # 默认配置在 app/config/；Docker 可通过 SMART_TALK_CONFIG 指向挂载的配置。
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent / "smart_talk_config.yaml"
 CONFIG_PATH_ENV = "SMART_TALK_CONFIG"
+PYPROJECT_PATH = PROJECT_ROOT / "pyproject.toml"
+
+
+def _load_project_version() -> str:
+    """从 pyproject.toml 的 [project].version 读取应用版本。"""
+    source = PYPROJECT_PATH.read_text(encoding="utf-8") if PYPROJECT_PATH.is_file() else ""
+    match = re.search(r"(?ms)^\[project\]\s*$.*?^version\s*=\s*[\"']([^\"']+)[\"']", source)
+    if not match:
+        raise RuntimeError(f"未能在 {PYPROJECT_PATH} 中找到 [project].version")
+    return match.group(1)
+
+
+PROJECT_VERSION = _load_project_version()
 
 # 匹配 ${VAR} 与 ${VAR:-default} 两种写法，密码等敏感值不写入配置。
 _ENV_PATTERN = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")

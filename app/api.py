@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 from app.agent.run_manager import run_manager
 from app.agent.runtime import launch_run
 from app.approval.manager import approval_manager
-from app.config.settings import settings
+from app.config.settings import PROJECT_VERSION, settings
 from app.conversation.service import conversation_service
 from app.database.engine import init_db, session_scope
 from app.database.models import (
@@ -89,7 +89,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(
     title="Sloth Smart Talk API",
     description="基于 MCP 的智能问数 Agent",
-    version="2.0.0",
+    version=PROJECT_VERSION,
     docs_url=None,
     redoc_url=None,
     openapi_url=None,
