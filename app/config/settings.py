@@ -16,8 +16,9 @@ import yaml
 
 # 项目根目录，用于把 SQLite 相对路径解析成绝对路径。
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-# 配置文件固定在 app/config/ 下，避免受启动工作目录影响。
+# 默认配置在 app/config/；Docker 可通过 SMART_TALK_CONFIG 指向挂载的配置。
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent / "smart_talk_config.yaml"
+CONFIG_PATH_ENV = "SMART_TALK_CONFIG"
 
 # 匹配 ${VAR} 与 ${VAR:-default} 两种写法，密码等敏感值不写入配置。
 _ENV_PATTERN = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
@@ -93,7 +94,7 @@ class SecuritySettings:
     users: list[dict[str, Any]] = field(default_factory=list)
     allow_anonymous: bool = True  # 生产环境应关闭并配置用户
     allow_private_networks: bool = False  # SSRF 校验默认拒绝私网目标
-    allow_private_cidrs: list[str] = field(default_factory=list)  # 默认拒绝私网时显式放行的 CIDR
+    allow_private_cidrs: list[str] = field(default_factory=list)  # 由挂载的 YAML 决定；默认不放行任何私网/回环
     allowed_stdio_commands: list[str] = field(
         default_factory=lambda: ["python", "python3", "node", "npx", "uvx"]
     )
@@ -183,8 +184,8 @@ class Settings:
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> "Settings":
-        """读取 YAML 并展开环境变量；文件不存在时全部使用 dataclass 默认值。"""
-        config_path = Path(path) if path else DEFAULT_CONFIG_PATH
+        """读取 YAML 并展开环境变量；SMART_TALK_CONFIG 可覆盖默认路径。"""
+        config_path = Path(path) if path else Path(os.environ.get(CONFIG_PATH_ENV, DEFAULT_CONFIG_PATH))
         raw: dict[str, Any] = {}
         if config_path.is_file():
             with config_path.open("r", encoding="utf-8") as handle:

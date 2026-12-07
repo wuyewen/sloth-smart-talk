@@ -22,8 +22,8 @@ security:
   # 生产环境请务必配置用户与 API Token，并将 allow_anonymous 设为 false
   allow_anonymous: true  # 允许匿名访问，生产环境应设为 false
   allow_private_networks: false  # SSRF 校验默认拒绝私网目标
-  # 仅当确有本机 MCP Server 时按需放行；留空表示不信任任何私网/回环目标
-  allow_private_cidrs: []  # 显式放行的私网 CIDR
+  # 开发期默认放行本机回环 MCP Server；生产环境请清空或收窄
+  allow_private_cidrs: ["127.0.0.1/32", "::1/128"]  # 显式放行的 CIDR
   allowed_stdio_commands: ["python", "python3", "node", "npx"]  # STDIO 启动命令白名单
   users: []  # 用户列表，API Token 通过环境变量注入
   # users:

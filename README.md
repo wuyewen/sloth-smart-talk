@@ -84,9 +84,53 @@ python run.py
 - `database.driver`：`sqlite` / `mysql` / `postgresql`；连接密码等支持 `${ENV_VAR}` 注入
 - `security.encryption_key_env`：AES-256-GCM 主密钥的环境变量名（32 字节，base64/hex）
 - `security.users`：用户与 API Token 映射；不配置时默认开放本机匿名管理员，仅用于开发
+- `SMART_TALK_CONFIG`：可选环境变量，指向 Docker 挂载的配置文件路径；默认 `app/config/smart_talk_config.yaml`
+- `security.allow_private_cidrs`：由挂载的 YAML 决定；示例默认放行回环便于本地开发，生产请清空或按内网白名单收窄
 - `agent.*`：迭代轮数、工具调用次数、并发、超时与 Token 上限
 - `context.*`：原始窗口轮数、摘要阈值/超时、结果截断阈值、快照 TTL
 - `mcp.*`：默认超时、熔断阈值、冷却时间
+
+### 本地与生产的 IP 配置
+
+这里有两个不同的白名单，不要混在一起：
+
+- `server.allowed_ips`：**谁能访问 Smart Talk 的 `/api/*`**。当前是精确 IP 字符串匹配，不写 CIDR；默认只有 `127.0.0.1` 和 `::1`。如果生产环境从其他机器访问页面/API，就把那台机器的 IP 加进来。
+- `security.allow_private_cidrs`：**Smart Talk 能调用哪些私网 MCP 地址**（SSRF 目标白名单）。支持 CIDR；`127.0.0.1/32`、`::1/128` 是本地开发默认放行项。
+
+本地开发保持示例默认即可：
+
+```yaml
+server:
+  allowed_ips: ["127.0.0.1", "::1"]
+
+security:
+  allow_private_networks: false
+  allow_private_cidrs: ["127.0.0.1/32", "::1/128"]
+```
+
+生产示例：Smart Talk 部署在 `192.168.23.4`，MCP Server 在内网 `192.168.11.3`：
+
+```yaml
+server:
+  host: 0.0.0.0
+  port: 7850
+  allowed_ips:
+    - 127.0.0.1
+    - ::1
+    - 192.168.23.4   # 需要访问 API 的客户端 IP，精确匹配
+
+security:
+  allow_private_networks: false
+  allow_private_cidrs:
+    - 127.0.0.1/32
+    - ::1/128
+    - 192.168.11.3/32    # 单个 MCP Server
+    # - 192.168.11.0/24  # 整个 MCP 内网段，按需启用
+```
+
+在 Docker 中把生产配置挂进去即可；如果挂载到非默认路径，同时设置 `SMART_TALK_CONFIG`。
+
+注意：`192.169.11.3` 不是 RFC1918 私网地址，而是公网地址；如果 MCP 确实是这个地址，SSRF 默认不会拦截，不需要写进 `allow_private_cidrs`。如果你实际想写的是 `192.168.11.3`，才需要按上面的私网白名单配置。
 
 凭证使用唯一随机 Nonce 加密，密文包含 Key ID 与认证标签；支持 `SMART_TALK_ENCRYPTION_KEYS`（JSON: `{"kid": "base64key"}`）做密钥轮换。解密失败时禁止继续使用该凭证。前端只显示掩码。
 
@@ -151,8 +195,16 @@ docker build -t sloth-smart-talk .
 docker run -d --name sloth-smart-talk -p 7850:7850 \
   -e SMART_TALK_ENCRYPTION_KEY="$(python3 -c 'import os,base64;print(base64.urlsafe_b64encode(os.urandom(32)).decode())')" \
   -e SMART_TALK_API_KEY="sk-your-model-key" \
+  -v "$(pwd)/app/config/smart_talk_config.yaml:/app/config/smart_talk_config.yaml:ro" \
   -v "$(pwd)/data:/app/data" \
   sloth-smart-talk
+```
+
+配置也可以挂到任意路径，再指定环境变量：
+
+```bash
+docker run ... -e SMART_TALK_CONFIG=/config/smart_talk_config.yaml \
+  -v "$(pwd)/app/config/smart_talk_config.yaml:/config/smart_talk_config.yaml:ro" ...
 ```
 
 ## 项目结构
