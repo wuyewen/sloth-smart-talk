@@ -8,13 +8,6 @@ from urllib.parse import urlparse
 
 from app.config.settings import settings
 
-# 这里只保留不属于常规“私网”语义、但 SSRF 场景仍需单独拒绝的特殊网段。
-# 私网、回环、链路本地统一由下方 IP 属性判断，不在此硬编码具体网段。
-_SHARED_NETWORKS = [
-    ipaddress.ip_network("100.64.0.0/10"),  # 运营商级 NAT，不是普通私网
-]
-
-
 class UnsafeTargetError(ValueError):
     """目标地址或命令违反安全策略时抛出。"""
 
@@ -32,19 +25,18 @@ def _explicitly_allowed(ip: ipaddress._BaseAddress) -> bool:
 
 
 def _is_blocked(ip: ipaddress._BaseAddress) -> bool:
-    """按 IP 属性判断是否拒绝，不依赖任何具体的本地开发网段。"""
+    """按 IP 属性判断是否拒绝，不在代码中硬编码任何具体网段。"""
     # 回环地址优先处理：Python 会把 ::1 同时标为 reserved，必须先走白名单判断。
-    # 开发期默认放行本机回环；生产环境可清空白名单恢复拒绝。
     if ip.is_loopback:
         return not _explicitly_allowed(ip)
     # 链路本地包含云元数据地址（169.254.169.254），任何情况下都不放行。
     if ip.is_multicast or ip.is_reserved or ip.is_unspecified or ip.is_link_local:
         return True
-    # 普通私网默认拒绝；全局开关或 CIDR 白名单可以放行。
-    if ip.is_private and not settings.security.allow_private_networks:
-        return not _explicitly_allowed(ip)
-    # 运营商级 NAT 不受“允许私网”开关影响，仍需显式放行。
-    if any(ip in network for network in _SHARED_NETWORKS):
+    # 私网由全局开关或配置白名单决定。
+    if ip.is_private:
+        return False if settings.security.allow_private_networks else not _explicitly_allowed(ip)
+    # 其余非全局可路由地址（如运营商级 NAT、文档示例地址）默认拒绝，仍可通过白名单放行。
+    if not ip.is_global:
         return not _explicitly_allowed(ip)
     return False
 
