@@ -10,3 +10,10 @@ web/node_modules/**
 web/dist/**
 web/*.tsbuildinfo
 data/**
+
+# 不进入镜像的版本控制与 IDE 数据
+.git
+.codebuddy
+
+# 本地配置由 Docker 挂载，不打入镜像
+app/config/smart_talk_config.yaml
