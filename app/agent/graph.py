@@ -50,6 +50,7 @@ def build_graph(session: Session, conversation: ChatConversation, user_id: str, 
                 "answer": (state.get("answer") or "")[:2000],
             },
         )
+        session.commit()
         return {}
 
     builder.add_node("checkpoint", checkpoint)
@@ -97,9 +98,11 @@ async def run_agent(
         conversation = get(session, ChatConversation, conversation_id)
         if conversation is None:
             raise ValueError("会话不存在")
+        run_row = session.scalar(select(AgentRun).where(AgentRun.run_id == run_id))
+        input_message_id = run_row.input_message_id if run_row else ""
 
         async def emit(event_type: str, payload: dict | None = None, **kwargs):
-            """绑定本次运行的标识与数据库会话后转发事件。"""
+            """绑定本次运行的标识与数据库会话；每条事件落库后立即提交再广播。"""
             return await run_manager.emit(
                 run_id, trace_id, event_type, payload, session=session, **kwargs
             )
@@ -112,6 +115,7 @@ async def run_agent(
             "conversation_id": conversation_id,
             "user_id": user_id,
             "question": question,
+            "input_message_id": input_message_id,
             "messages": [],
             "tool_definitions": [],
             "iteration": 0,

@@ -55,7 +55,7 @@ def make_synthesize_node(session: Session, conversation: ChatConversation, emit)
         conversation.title = (
             state["question"][:40] if conversation.title == "新会话" else conversation.title
         )
-        session.flush()
+        session.commit()
         await emit("run_completed", {"answer": answer, "status": "COMPLETED"})
         return {"answer": answer, "status": "COMPLETED"}
 

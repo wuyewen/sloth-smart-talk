@@ -7,6 +7,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from app.database.engine import session_scope
 from app.database.repositories import record_event
 
 
@@ -54,26 +55,30 @@ class RunManager:
         error_message: str = "",
         session: Session | None = None,
     ) -> dict:
-        """记录并广播一个事件：有会话时先落库取得事件序号，再分发给所有订阅队列。"""
+        """记录并广播一个事件：落库后立即提交，提交成功才分发给订阅队列。
+
+        传入运行会话时直接在其中提交，避免 SQLite 下跨会话写入的锁竞争；未提供会话时
+        自行创建短会话。事件不再滞留在长事务中，断线重连可从数据库完整回放。
+        """
         payload = dict(payload or {})
+        fields = dict(
+            step_index=step_index,
+            target_mcp=target_mcp,
+            tool_name=tool_name,
+            status=status,
+            latency_ms=latency_ms,
+            tokens=tokens,
+            error_message=error_message,
+        )
         if session is not None:
-            row = record_event(
-                session,
-                run_id,
-                trace_id,
-                event_type,
-                payload,
-                step_index=step_index,
-                target_mcp=target_mcp,
-                tool_name=tool_name,
-                status=status,
-                latency_ms=latency_ms,
-                tokens=tokens,
-                error_message=error_message,
-            )
-            event = {"type": event_type, "run_id": run_id, "event_seq": row.event_seq, **payload}
+            row = record_event(session, run_id, trace_id, event_type, payload, **fields)
+            session.commit()
+            event_seq = row.event_seq
         else:
-            event = {"type": event_type, "run_id": run_id, "event_seq": 0, **payload}
+            with session_scope() as event_session:
+                row = record_event(event_session, run_id, trace_id, event_type, payload, **fields)
+                event_seq = row.event_seq
+        event = {"type": event_type, "run_id": run_id, "event_seq": event_seq, **payload}
         # 使用副本遍历，避免广播过程中订阅集合发生变化。
         for queue in list(self._subscribers.get(run_id, set())):
             queue.put_nowait(event)
