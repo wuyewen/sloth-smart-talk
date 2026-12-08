@@ -19,6 +19,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 # 默认配置在 app/config/；Docker 可通过 SMART_TALK_CONFIG 指向挂载的配置。
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent / "smart_talk_config.yaml"
 CONFIG_PATH_ENV = "SMART_TALK_CONFIG"
+CONFIG_ENV = "SMART_TALK_ENV"
 PYPROJECT_PATH = PROJECT_ROOT / "pyproject.toml"
 
 
@@ -187,6 +188,7 @@ class MCPSettings:
 class Settings:
     """聚合各配置段，并提供统一的 YAML 加载入口。"""
 
+    environment: str = field(default_factory=lambda: os.environ.get(CONFIG_ENV, "development"))
     server: ServerSettings = field(default_factory=ServerSettings)
     database: DatabaseSettings = field(default_factory=DatabaseSettings)
     security: SecuritySettings = field(default_factory=SecuritySettings)
@@ -194,6 +196,28 @@ class Settings:
     agent: AgentSettings = field(default_factory=AgentSettings)
     context: ContextSettings = field(default_factory=ContextSettings)
     mcp: MCPSettings = field(default_factory=MCPSettings)
+
+    def validate_startup(self) -> None:
+        """校验启动安全边界，不执行数据库结构变更。"""
+        if self.environment not in {"development", "production"}:
+            raise RuntimeError("SMART_TALK_ENV must be development or production")
+        if not 1 <= self.server.port <= 65535:
+            raise RuntimeError("server.port must be between 1 and 65535")
+        if self.database.driver not in {"sqlite", "mysql", "mariadb", "postgresql", "postgres"}:
+            raise RuntimeError(f"Unsupported database driver: {self.database.driver}")
+        if self.environment != "production":
+            return
+        if self.security.allow_anonymous:
+            raise RuntimeError("production requires security.allow_anonymous=false")
+        if any(not _expand_env(user.get("api_token", "")) for user in self.security.users):
+            raise RuntimeError("production requires a user token for every configured user")
+        if not self.security.token_index():
+            raise RuntimeError("production requires at least one configured user token")
+        if not any(user.get("role", "user") == "admin" for user in self.security.users):
+            raise RuntimeError("production requires at least one admin user")
+        from app.security.encryption import validate_encryption_keys
+
+        validate_encryption_keys(self.security)
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> "Settings":
@@ -206,6 +230,7 @@ class Settings:
         # 先展开占位符再构造各配置段，密码等敏感值只在运行时从环境变量注入。
         raw = _expand_env(raw) or {}
         return cls(
+            environment=os.environ.get(CONFIG_ENV, raw.get("environment", "development")),
             server=ServerSettings(**raw.get("server", {})),
             database=DatabaseSettings(**raw.get("database", {})),
             security=SecuritySettings(**raw.get("security", {})),

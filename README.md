@@ -8,6 +8,8 @@
 
 从固定 Text2SQL Pipeline 改造为 **单 Agent + 多 MCP Tools** 的企业智能问数工程。系统不生成 SQL、不读取业务库 Schema、不直接连接业务数据库；所有数据能力由 MCP Server 提供。
 
+本项目面向需要接入多个 MCP Server 的项目团队：管理员配置项目管理、销售、研发等数据 MCP 后，用户可以在一个工作台中用自然语言精准查询项目数据，Agent 只调用已授权的 MCP 工具。查询遇到参数不完整、数据源异常或结果不确定时，用户可以根据错误提示进一步确认、补充条件或重试；涉及写操作时仍需人工审批。
+
 ## 能力概览
 
 - LangGraph Agent：任务理解 → 工具决策 → 权限/审批 → MCP 调用 → 结果观察 → 最终回答
@@ -55,6 +57,7 @@ cd web && npm install && cd ..
 
 # 3. 配置（默认使用 data/smart_talk.db）
 cp app/config/smart_talk_config.yaml.example app/config/smart_talk_config.yaml
+export SMART_TALK_ENV=development
 export SMART_TALK_ENCRYPTION_KEY="$(python3 -c 'import os,base64;print(base64.urlsafe_b64encode(os.urandom(32)).decode())')"
 export SMART_TALK_API_KEY="sk-your-model-key"
 export SMART_TALK_API_BASE="http://localhost:8000/v1"
@@ -71,9 +74,15 @@ cd web && npm run dev         # 前端 http://localhost:5173
 生产模式（后端托管前端）：
 
 ```bash
+export SMART_TALK_ENV=production
+export SMART_TALK_ADMIN_TOKEN="生成的高强度随机 Token"
+# 配置文件中的 security.allow_anonymous 必须为 false，
+# security.users.api_token 使用 ${SMART_TALK_ADMIN_TOKEN}
 cd web && npm run build && cd ..
 python run.py
 ```
+
+生产环境缺少有效用户 Token、仍允许匿名访问或缺少加密密钥时，服务会在启动阶段失败，不会回退为匿名管理员。
 
 首次启动空库时自动建表并写入 schema 版本；已有库不会自动改结构，版本不一致时启动失败。详见 [docs/database-schema.md](docs/database-schema.md)。
 
@@ -83,7 +92,8 @@ python run.py
 
 - `database.driver`：`sqlite` / `mysql` / `postgresql`；连接密码等支持 `${ENV_VAR}` 注入
 - `security.encryption_key_env`：AES-256-GCM 主密钥的环境变量名（32 字节，base64/hex）
-- `security.users`：用户与 API Token 映射；不配置时默认开放本机匿名管理员，仅用于开发
+- `security.users`：用户与 API Token 映射；development 不配置时默认开放本机匿名管理员，production 必须配置有效 Token，否则启动失败
+- `SMART_TALK_ENV`：运行环境，默认为 `development`；设为 `production` 后强制关闭匿名访问并校验用户 Token
 - `SMART_TALK_CONFIG`：可选环境变量，指向 Docker 挂载的配置文件路径；默认 `app/config/smart_talk_config.yaml`
 - `security.allow_private_cidrs`：由挂载的 YAML 决定；示例默认放行回环便于本地开发，生产请清空或按内网白名单收窄
 - `agent.*`：迭代轮数、工具调用次数、并发、超时与 Token 上限
@@ -183,16 +193,19 @@ security:
 ## 测试
 
 ```bash
-python3 -m unittest discover -s tests -v
+SMART_TALK_ENV=development python -m pytest -q
+SMART_TALK_ENV=development python -m pytest --cov=app --cov-report=term-missing
 ```
 
-测试覆盖 Schema 规范化、命名空间路由、加密与脱敏、Result Guard、上下文摘要、MCP 协议客户端与 Agent/API 关键链路。
+测试覆盖 Schema 规范化、命名空间路由、加密与脱敏、Result Guard、上下文摘要、MCP 协议客户端、Agent/API 链路、启动配置和认证边界。已有数据库升级必须人工执行 DDL，测试会验证启动过程不会自动修改版本一致的数据库结构。
 
 ## Docker
 
 ```bash
 docker build -t sloth-smart-talk .
 docker run -d --name sloth-smart-talk -p 7850:7850 \
+  -e SMART_TALK_ENV=production \
+  -e SMART_TALK_ADMIN_TOKEN="生成的高强度随机 Token" \
   -e SMART_TALK_ENCRYPTION_KEY="$(python3 -c 'import os,base64;print(base64.urlsafe_b64encode(os.urandom(32)).decode())')" \
   -e SMART_TALK_API_KEY="sk-your-model-key" \
   -v "$(pwd)/app/config/smart_talk_config.yaml:/app/config/smart_talk_config.yaml:ro" \

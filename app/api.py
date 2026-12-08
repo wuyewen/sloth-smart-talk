@@ -85,6 +85,7 @@ SESSION_MAX_AGE = 86400
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    settings.validate_startup()
     init_db()
     yield
 

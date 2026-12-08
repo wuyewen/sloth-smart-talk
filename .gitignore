@@ -29,10 +29,10 @@ logs/
 data/
 *.db
 
-# 测试（开发时经常写一些，稳定版本再提交核心测试）
-tests/
-
-# 配置文件（敏感信息）
+# 测试缓存与报告
+.pytest_cache/
+.coverage
+htmlcov/
 app/config/smart_talk_config.yaml
 .env
 

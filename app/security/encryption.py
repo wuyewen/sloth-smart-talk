@@ -30,15 +30,16 @@ def _decode_key(raw: str) -> bytes:
     return key
 
 
-def _keys() -> dict[str, bytes]:
+def _keys(security_settings=None) -> dict[str, bytes]:
     """当前密钥与已停用密钥按 Key ID 汇总，支持平滑轮换。
 
     当前密钥取配置值或环境变量；历史密钥从 SMART_TALK_ENCRYPTION_KEYS（JSON）读取，
     使旧密文在轮换后仍可解密。
     """
-    key_id = settings.security.encryption_key_id
-    current = settings.security.encryption_key or os.environ.get(
-        settings.security.encryption_key_env, ""
+    security = security_settings or settings.security
+    key_id = security.encryption_key_id
+    current = security.encryption_key or os.environ.get(
+        security.encryption_key_env, ""
     )
     keys: dict[str, bytes] = {}
     multi = os.environ.get("SMART_TALK_ENCRYPTION_KEYS", "")
@@ -53,10 +54,17 @@ def _keys() -> dict[str, bytes]:
         keys[key_id] = _decode_key(current)
     if not keys:
         raise RuntimeError(
-            f"Missing encryption key: set {settings.security.encryption_key_env} "
+            f"Missing encryption key: set {security.encryption_key_env} "
             "to a base64-encoded 32-byte key"
         )
+    if key_id not in keys:
+        raise RuntimeError(f"Missing current encryption key id: {key_id}")
     return keys
+
+
+def validate_encryption_keys(security_settings=None) -> None:
+    """验证当前配置的加密密钥可用。"""
+    _keys(security_settings)
 
 
 def encrypt(plaintext: str) -> str:

@@ -17,3 +17,9 @@ authors = [
 Homepage = "https://github.com/wuyewen/sloth-smart-talk"
 Repository = "https://github.com/wuyewen/sloth-smart-talk"
 Documentation = "https://github.com/wuyewen/sloth-smart-talk#readme"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+addopts = "-ra"
+asyncio_default_fixture_loop_scope = "function"

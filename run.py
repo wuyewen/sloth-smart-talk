@@ -13,6 +13,8 @@ from app.config.logging_config import init_logging_and_scheduler  # noqa: E402
 from app.config.settings import settings  # noqa: E402
 from app.observability.cleanup import cleanup_expired  # noqa: E402
 
+settings.validate_startup()
+
 # 初始化日志和定时任务
 scheduler = init_logging_and_scheduler()
 scheduler.add_job(cleanup_expired, "interval", hours=1, id="retention-cleanup", replace_existing=True)
