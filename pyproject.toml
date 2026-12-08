@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sloth-smart-talk"
-version = "3.0.0"
+version = "3.0.1"
 description = "基于 LangGraph + MCP 的企业级智能问数 Agent 平台"
 readme = "README.md"
 license = {text = "MIT"}
