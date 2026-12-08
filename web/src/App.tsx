@@ -29,6 +29,10 @@ export default function App() {
   const [pendingCount, setPendingCount] = useState(0);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [snapshotId, setSnapshotId] = useState<string | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [needLogin, setNeedLogin] = useState(false);
+  const [tokenInput, setTokenInput] = useState('');
+  const [loginError, setLoginError] = useState('');
 
   const unsubscribeRef = useRef<(() => void) | null>(null);
   const runRef = useRef<LiveRun | null>(null);
@@ -52,10 +56,23 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    void loadConversations();
-    void loadApprovalCount();
+    let active = true;
+    void (async () => {
+      try {
+        await api.me();
+        if (!active) return;
+        setAuthChecked(true);
+        void loadConversations();
+        void loadApprovalCount();
+      } catch {
+        if (!active) return;
+        setAuthChecked(true);
+        setNeedLogin(true);
+      }
+    })();
     const timer = window.setInterval(() => void loadApprovalCount(), 10000);
     return () => {
+      active = false;
       window.clearInterval(timer);
       unsubscribeRef.current?.();
     };
@@ -179,6 +196,44 @@ export default function App() {
       setActiveId(null);
       setMessages([]);
     }
+  }
+
+  async function submitLogin() {
+    setLoginError('');
+    try {
+      await api.login(tokenInput.trim());
+      setTokenInput('');
+      setNeedLogin(false);
+      void loadConversations();
+      void loadApprovalCount();
+    } catch (caught) {
+      setLoginError(caught instanceof Error ? caught.message : String(caught));
+    }
+  }
+
+  if (!authChecked) {
+    return <div style={{ padding: 32, textAlign: 'center' }}>正在检查登录状态…</div>;
+  }
+
+  if (needLogin) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 24 }}>
+        <div style={{ width: 360, display: 'grid', gap: 12 }}>
+          <h1 style={{ fontSize: 22, margin: 0 }}>Sloth Smart Talk</h1>
+          <p style={{ color: '#888', margin: 0 }}>当前服务启用了访问令牌，请输入 API Token 后继续。</p>
+          <input
+            type="password"
+            value={tokenInput}
+            placeholder="API Token"
+            onChange={(event) => setTokenInput(event.target.value)}
+            onKeyDown={(event) => { if (event.key === 'Enter') void submitLogin(); }}
+            style={{ padding: '10px 12px', border: '1px solid #ccc', borderRadius: 6 }}
+          />
+          <button className="btn" onClick={() => void submitLogin()}>登录</button>
+          {loginError && <p style={{ color: '#d33', margin: 0 }}>{loginError}</p>}
+        </div>
+      </div>
+    );
   }
 
   return (

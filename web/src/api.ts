@@ -185,6 +185,7 @@ export interface ToolInvokeResponse {
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(path, {
     ...init,
+    credentials: 'same-origin',
     headers: {
       'Content-Type': 'application/json',
       ...(init.headers || {}),
@@ -210,6 +211,9 @@ function post<T>(path: string, body: unknown = {}): Promise<T> {
 }
 
 export const api = {
+  login: (token: string) => post<{ status: string }>('/api/auth/login', { token }),
+  logout: () => post<{ status: string }>('/api/auth/logout'),
+  me: () => request<{ user_id: string; username: string; role: string }>('/api/auth/me'),
   chat: (message: string, conversationId?: string) =>
     post<ChatResponse>('/api/chat', {
       message,
