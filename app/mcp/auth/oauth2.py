@@ -15,6 +15,7 @@ from app.database.repositories import new_id, oauth_token
 from app.mcp.auth.base import AuthProvider
 from app.mcp.errors import McpError
 from app.security.encryption import decrypt, encrypt
+from app.security.ssrf import UnsafeTargetError, assert_no_dns_rebinding, resolve_and_validate
 
 # 提前刷新的安全边界，避免令牌在请求途中过期。
 REFRESH_MARGIN_SECONDS = 60
@@ -146,8 +147,13 @@ class OAuth2Auth(AuthProvider):
         token_url = self.config.get("token_url", "")
         if not token_url:
             raise McpError("MCP_AUTH_ERROR", "token_url 未配置", retryable=False)
+        # 令牌端点与 MCP 端点同等对待：地址校验 + 连接前二次解析，禁止重定向绕过。
         try:
-            async with httpx.AsyncClient(timeout=10) as client:
+            assert_no_dns_rebinding(token_url, resolve_and_validate(token_url))
+        except UnsafeTargetError as exc:
+            raise McpError("MCP_AUTH_ERROR", f"OAuth2 Token URL 不安全: {exc}", retryable=False) from exc
+        try:
+            async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
                 response = await client.post(
                     token_url,
                     data={key: value for key, value in data.items() if value},

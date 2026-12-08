@@ -15,7 +15,7 @@ from app.approval.manager import approval_manager
 from app.config.settings import settings
 from app.database.engine import utcnow
 from app.database.models import AgentRun, ChatConversation
-from app.database.repositories import create_message
+from app.database.repositories import create_message, new_id
 from app.mcp.errors import McpError, compact_error
 from app.mcp.router import tool_router
 from app.memory.result_guard import ToolResultGuard, read_snapshot
@@ -36,6 +36,8 @@ def make_tool_executor_node(session: Session, conversation: ChatConversation, us
         """执行本轮全部工具调用：先准备路由与审批，再并发调用，最后守卫结果并落库。"""
         guard = ToolResultGuard(session)
         prepared: list[dict] = []
+        # 本轮全部调用属于同一批：历史恢复时据此合并为一条 AIMessage。
+        batch_id = new_id("batch")
 
         # 准备阶段：检查取消状态、记录调用消息、解析 MCP 路由并处理审批。
         for call in state["tool_calls"]:
@@ -68,7 +70,7 @@ def make_tool_executor_node(session: Session, conversation: ChatConversation, us
                 trace_id=state["trace_id"],
                 tool_call_id=call_id,
                 tool_name=name,
-                metadata={"server_alias": "internal"},
+                metadata={"server_alias": "internal", "tool_call_batch": batch_id},
             )
             # 内部快照读取不走 MCP 路由，也不需要审批。
             if name == "read_snapshot":
@@ -84,7 +86,10 @@ def make_tool_executor_node(session: Session, conversation: ChatConversation, us
                     continue
                 item["kind"] = "mcp"
                 item["routed"] = routed
-                item["call_message"].message_metadata = {"server_alias": routed.server_alias}
+                item["call_message"].message_metadata = {
+                    "server_alias": routed.server_alias,
+                    "tool_call_batch": batch_id,
+                }
                 # 需要人工审批：运行转入 WAITING_APPROVAL 并挂起等待，结束后恢复 RUNNING。
                 if routed.decision == "APPROVE":
                     approval = approval_manager.request(
@@ -158,6 +163,9 @@ def make_tool_executor_node(session: Session, conversation: ChatConversation, us
                             fields=item["args"].get("fields"),
                             condition=item["args"].get("condition"),
                             aggregate=item["args"].get("aggregate"),
+                            # 快照归属以当前会话为准，模型只能提供快照 ID，不能越权指定会话。
+                            user_id=user_id,
+                            conversation_id=conversation.id,
                         )
                     else:
                         result = await tool_router.invoke(
@@ -246,7 +254,7 @@ def make_tool_executor_node(session: Session, conversation: ChatConversation, us
                     "is_error": bool(content.get("error")),
                 }
             )
-        session.flush()
+        session.commit()
         return {
             "tool_results": tool_results,
             "executed_calls": [

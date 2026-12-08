@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 
 from app.config.settings import PROJECT_ROOT, settings
 from app.database.engine import utcnow
-from app.database.repositories import create_snapshot, new_id
+from app.database.models import ChatConversation
+from app.database.repositories import create_snapshot, get, get_snapshot, new_id
 from app.memory.token_budget import count_tokens
 
 _ID_FIELDS = re.compile(r"(id$|no$|code$|phone|mobile|token|secret|timestamp|^ts$|^time$|^date$)", re.IGNORECASE)
@@ -34,7 +35,8 @@ def extract_payload(result: dict) -> Any:
     try:
         return json.loads(joined)
     except (json.JSONDecodeError, TypeError):
-        return {"text": joined[:20000]}
+        # 保留完整原文：摘要裁剪只发生在喂给模型的结果里，快照必须保存全量内容。
+        return {"text": joined}
 
 
 def rows_of(payload: Any) -> list[Any]:
@@ -186,6 +188,35 @@ class ToolResultGuard:
         }
 
 
+def get_owned_snapshot(
+    session: Session,
+    snapshot_id: str,
+    *,
+    user_id: str | None = None,
+    role: str = "user",
+    conversation_id: str | None = None,
+):
+    """读取快照并校验归属；未传 user_id/conversation_id 时仅做低层查询。
+
+    面向用户或 Agent 工具的入口必须传入 user_id 与 conversation_id，避免跨用户/跨会话读取。
+    """
+    row = get_snapshot(session, snapshot_id)
+    if row is None:
+        raise ValueError(f"快照不存在: {snapshot_id}")
+    if user_id is None and conversation_id is None:
+        return row
+    if conversation_id and row.conversation_id and row.conversation_id != conversation_id:
+        raise PermissionError("快照不属于当前会话")
+    if role == "admin":
+        return row
+    if not row.conversation_id:
+        raise PermissionError("无权访问该快照")
+    conversation = get(session, ChatConversation, row.conversation_id)
+    if conversation is None or conversation.user_id != user_id:
+        raise PermissionError("无权访问该快照")
+    return row
+
+
 def read_snapshot(
     session: Session,
     snapshot_id: str,
@@ -195,16 +226,18 @@ def read_snapshot(
     fields: list[str] | None = None,
     condition: dict | None = None,
     aggregate: dict | None = None,
+    user_id: str | None = None,
+    role: str = "user",
+    conversation_id: str | None = None,
 ) -> dict:
     """内部快照读取工具，不作为 MCP Server 工具暴露给模型。
 
     支持条件过滤、字段投影与简单聚合；分页单次最多返回 500 行，避免把完整快照重新灌入上下文。
+    传入 user_id/conversation_id 时先执行归属校验。
     """
-    from app.database.repositories import get_snapshot
-
-    row = get_snapshot(session, snapshot_id)
-    if row is None:
-        raise ValueError(f"快照不存在: {snapshot_id}")
+    row = get_owned_snapshot(
+        session, snapshot_id, user_id=user_id, role=role, conversation_id=conversation_id
+    )
     payload = row.raw_payload
     # 超大规模载荷在快照表中只保存文件路径，读取时再回填完整内容。
     if isinstance(payload, dict) and payload.get("__storage__") == "file":

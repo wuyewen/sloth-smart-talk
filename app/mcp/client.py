@@ -15,6 +15,8 @@ from app.mcp.transports.base import Transport
 from app.mcp.transports.sse import LegacySSETransport
 from app.mcp.transports.stdio import StdioTransport
 from app.mcp.transports.streamable_http import StreamableHTTPTransport
+from app.security.encryption import read_sensitive_map
+from app.security.ssrf import UnsafeTargetError, assert_no_dns_rebinding, resolve_and_validate
 
 PROTOCOL_VERSION = "2025-06-18"
 
@@ -49,7 +51,7 @@ def create_transport(
             auth_headers,
             principal_id,
             server.timeout_ms,
-            server.env or {},
+            read_sensitive_map(server.env, server.env_encrypted),
             server.working_dir,
         )
     raise McpError("MCP_CONNECTION_ERROR", f"不支持的传输协议: {transport_type}", retryable=False)
@@ -82,6 +84,11 @@ class MCPClient:
         """建立传输连接并完成 initialize 握手，记录协商版本与服务端能力。"""
 
         try:
+            # 所有 HTTP 类传输在握手前统一做二次解析校验，缩小校验与连接之间的 DNS 窗口。
+            if (self.server.transport_type or "").lower() != "stdio":
+                assert_no_dns_rebinding(
+                    self.server.endpoint_url, resolve_and_validate(self.server.endpoint_url)
+                )
             await self.transport.connect()
             result = await self.transport.request(
                 "initialize",
@@ -95,6 +102,8 @@ class MCPClient:
             self.protocol_version = result.get("protocolVersion") or PROTOCOL_VERSION
             self.server_capabilities = result.get("capabilities") or {}
             await self.transport.notify("notifications/initialized", {})
+        except UnsafeTargetError as exc:
+            raise McpError("MCP_CONNECTION_ERROR", str(exc), retryable=False) from exc
         except McpError:
             raise
         except Exception as exc:  # noqa: BLE001

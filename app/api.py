@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -68,7 +68,7 @@ from app.mcp.service import (
     set_tool_policy,
     update_server,
 )
-from app.memory.result_guard import read_snapshot
+from app.memory.result_guard import get_owned_snapshot, read_snapshot
 from app.security.sanitizer import mask_secrets
 
 logger = logging.getLogger(__name__)
@@ -78,6 +78,9 @@ STATIC_DIR = PROJECT_ROOT / "web" / "dist"
 ALLOWED_CLIENT_IPS = set(settings.server.allowed_ips)
 
 _OAUTH_STATES: dict[str, tuple[str, float]] = {}
+
+SESSION_COOKIE = "sloth_session"
+SESSION_MAX_AGE = 86400
 
 
 @asynccontextmanager
@@ -133,10 +136,16 @@ def current_user(request: Request) -> UserContext:
         if settings.security.allow_anonymous:
             return UserContext(user_id="local-user", username="local", role="admin")
         raise HTTPException(401, "未配置用户令牌")
+    token = ""
     header = request.headers.get("authorization", "")
-    if not header.lower().startswith("bearer "):
-        raise HTTPException(401, "需要 Bearer Token")
-    digest = hashlib.sha256(header[7:].strip().encode()).hexdigest()
+    if header.lower().startswith("bearer "):
+        token = header[7:].strip()
+    # 页面使用 HttpOnly Cookie；EventSource 同源请求会自动携带，无需自定义 Header。
+    if not token:
+        token = request.cookies.get(SESSION_COOKIE, "")
+    if not token:
+        raise HTTPException(401, "需要 Bearer Token 或登录会话")
+    digest = hashlib.sha256(token.encode()).hexdigest()
     descriptor = tokens.get(digest)
     if not descriptor:
         raise HTTPException(401, "令牌无效")
@@ -150,6 +159,44 @@ def current_user(request: Request) -> UserContext:
 def require_admin(user: UserContext = Depends(current_user)) -> UserContext:
     if user.role != "admin":
         raise HTTPException(403, "需要管理员权限")
+    return user
+
+
+class LoginRequest(BaseModel):
+    token: str
+
+
+@app.post("/api/auth/login")
+async def login(payload: LoginRequest, request: Request, response: Response) -> dict:
+    """校验配置中的 API Token 并写入 HttpOnly 会话 Cookie；不改变原有 Bearer 用法。"""
+    tokens = settings.security.token_index()
+    if not tokens:
+        if settings.security.allow_anonymous:
+            return {"status": "anonymous"}
+        raise HTTPException(401, "未配置用户令牌")
+    token = payload.token.strip()
+    if hashlib.sha256(token.encode()).hexdigest() not in tokens:
+        raise HTTPException(401, "令牌无效")
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=SESSION_MAX_AGE,
+        httponly=True,
+        samesite="lax",
+        secure=request.url.scheme == "https",
+        path="/",
+    )
+    return {"status": "ok"}
+
+
+@app.post("/api/auth/logout")
+async def logout(response: Response) -> dict:
+    response.delete_cookie(SESSION_COOKIE, path="/")
+    return {"status": "ok"}
+
+
+@app.get("/api/auth/me")
+async def me(user: UserContext = Depends(current_user)) -> UserContext:
     return user
 
 
@@ -771,16 +818,13 @@ async def _decide_approval(approval_id: str, approved: bool, user: UserContext) 
 # ── Snapshots ───────────────────────────────────────────────────────
 @app.get("/api/snapshots/{snapshot_id}")
 async def get_snapshot(snapshot_id: str, user: UserContext = Depends(current_user)):
-    from app.database.repositories import get_snapshot
-
     with session_scope() as session:
-        row = get_snapshot(session, snapshot_id)
-        if row is None:
-            raise HTTPException(404, "快照不存在")
-        if user.role != "admin" and row.conversation_id:
-            conversation = get(session, ChatConversation, row.conversation_id)
-            if not conversation or conversation.user_id != user.user_id:
-                raise HTTPException(403, "无权访问该快照")
+        try:
+            row = get_owned_snapshot(session, snapshot_id, user_id=user.user_id, role=user.role)
+        except ValueError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
         return {
             "snapshot_id": row.snapshot_id,
             "conversation_id": row.conversation_id,
@@ -802,18 +846,28 @@ async def get_snapshot_rows(
 ):
     with session_scope() as session:
         try:
-            return read_snapshot(session, snapshot_id, offset=offset, limit=limit)
+            return read_snapshot(
+                session, snapshot_id, offset=offset, limit=limit,
+                user_id=user.user_id, role=user.role,
+            )
         except ValueError as exc:
             raise HTTPException(404, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
 
 
 @app.get("/api/snapshots/{snapshot_id}/export")
 async def export_snapshot(snapshot_id: str, user: UserContext = Depends(current_user)):
     with session_scope() as session:
         try:
-            data = read_snapshot(session, snapshot_id, offset=0, limit=500)
+            data = read_snapshot(
+                session, snapshot_id, offset=0, limit=500,
+                user_id=user.user_id, role=user.role,
+            )
         except ValueError as exc:
             raise HTTPException(404, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
     rows = mask_secrets(data.get("rows") or [])
     buffer = io.StringIO()
     fields = sorted({key for row in rows if isinstance(row, dict) for key in row})
