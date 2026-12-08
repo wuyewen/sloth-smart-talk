@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.config.settings import settings
@@ -32,35 +33,93 @@ def _content(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, default=str)
 
 
-def _to_langchain(message: ChatMessage) -> BaseMessage | None:
-    """将持久化消息转换为 LangChain 消息；思考状态不进入模型上下文。
+def _tool_call_of(message: ChatMessage) -> dict:
+    """从持久化消息还原单条 tool_call；调用 ID 原样保留。"""
+    args = message.content if isinstance(message.content, dict) else {"arguments": _content(message.content)}
+    return {
+        "name": message.tool_name,
+        "args": args.get("arguments", args),
+        "id": message.tool_call_id or message.id,
+        "type": "tool_call",
+    }
 
-    TOOL_CALL 还原为带 tool_calls 的助手消息；TOOL_RESULT 按配置做字符级粗截断，
-    避免单条超长结果占满上下文（精确 Token 预算由 TokenBudget 负责）。
+
+def _to_langchain(message: ChatMessage) -> BaseMessage | None:
+    """将单条持久化消息转换为 LangChain 消息；思考状态不进入模型上下文。
+
+    批量重建请使用 _to_langchain_messages，以保证同一批并行调用合并为一条 AIMessage。
     """
     text = _content(message.content)
     if message.message_type == "THINKING_STATUS":
         return None
+    if message.message_type == "TOOL_CALL":
+        return AIMessage(content="", tool_calls=[_tool_call_of(message)])
+    if message.message_type == "TOOL_RESULT":
+        return ToolMessage(content=text[: settings.context.tool_result_max_tokens * 4], tool_call_id=message.tool_call_id)
     if message.role == "USER":
         return HumanMessage(content=text)
     if message.role == "ASSISTANT":
         return AIMessage(content=text)
-    if message.message_type == "TOOL_CALL":
-        args = message.content if isinstance(message.content, dict) else {"arguments": text}
-        return AIMessage(
-            content="",
-            tool_calls=[
-                {
-                    "name": message.tool_name,
-                    "args": args.get("arguments", args),
-                    "id": message.tool_call_id or message.id,
-                    "type": "tool_call",
-                }
-            ],
-        )
-    if message.message_type == "TOOL_RESULT":
-        return ToolMessage(content=text[: settings.context.tool_result_max_tokens * 4], tool_call_id=message.tool_call_id)
     return None
+
+
+def _to_langchain_messages(rows: list[ChatMessage]) -> list[BaseMessage]:
+    """按原始批次重建消息：同批 tool_calls 合并为一条 AIMessage，随后是对应 ToolMessage。
+
+    只有本批次中已收到结果的调用才进入 AIMessage，避免协议要求的调用/结果配对被破坏。
+    """
+    result_ids = {row.tool_call_id for row in rows if row.message_type == "TOOL_RESULT"}
+    batches: dict[str, list[ChatMessage]] = {}
+    for row in rows:
+        if row.message_type == "TOOL_CALL":
+            batch_id = str((row.message_metadata or {}).get("tool_call_batch") or "")
+            if batch_id:
+                batches.setdefault(batch_id, []).append(row)
+    emitted_batches: set[str] = set()
+    emitted_call_ids: set[str] = set()
+    messages: list[BaseMessage] = []
+    for row in rows:
+        if row.message_type == "THINKING_STATUS":
+            continue
+        if row.message_type == "TOOL_CALL":
+            batch_id = str((row.message_metadata or {}).get("tool_call_batch") or "")
+            if batch_id in emitted_batches:
+                continue
+            emitted_batches.add(batch_id)
+            calls = [
+                call for call in batches.get(batch_id, [])
+                if (call.tool_call_id or call.id) in result_ids
+            ]
+            if not calls:
+                continue
+            emitted_call_ids.update(call.tool_call_id or call.id for call in calls)
+            messages.append(AIMessage(content="", tool_calls=[_tool_call_of(call) for call in calls]))
+            continue
+        if row.message_type == "TOOL_RESULT":
+            if row.tool_call_id not in emitted_call_ids:
+                continue
+            messages.append(
+                ToolMessage(
+                    content=_content(row.content)[: settings.context.tool_result_max_tokens * 4],
+                    tool_call_id=row.tool_call_id,
+                )
+            )
+            continue
+        converted = _to_langchain(row)
+        if converted is not None:
+            messages.append(converted)
+    return messages
+
+
+def _trim_unpaired(rows: list[ChatMessage]) -> list[ChatMessage]:
+    """窗口裁剪后剔除失去配对的消息，避免 ToolMessage 没有对应的 tool_call。"""
+    call_ids = {row.tool_call_id for row in rows if row.message_type == "TOOL_CALL"}
+    result_ids = {row.tool_call_id for row in rows if row.message_type == "TOOL_RESULT"}
+    return [
+        row for row in rows
+        if not (row.message_type == "TOOL_CALL" and row.tool_call_id not in result_ids)
+        and not (row.message_type == "TOOL_RESULT" and row.tool_call_id not in call_ids)
+    ]
 
 
 class ContextManager:
@@ -82,11 +141,12 @@ class ContextManager:
         return complete, incomplete
 
     async def maybe_compress(self, session: Session, conversation: ChatConversation) -> None:
-        """历史 Token 达到阈值时，把较旧的完整消息压缩成滚动摘要。
+        """历史 Token 达到阈值时，把水位线之后、工具结果已配对的较旧消息压缩成滚动摘要。
 
-        只处理摘要水位线之后、且工具结果已到达的消息；摘要失败由 SummaryManager 降级兜底。
-        更新摘要内容、水位线消息 ID 与版本号后即时 flush，保证同会话后续读取可见。
+        只处理水位线之后的消息，避免重复摘要旧内容；写入时以 summary_version 做乐观并发
+        校验，冲突则放弃本次摘要，防止同会话并发请求互相覆盖。
         """
+        expected_version = conversation.summary_version
         messages = conversation_messages(session, conversation.id)
         if not messages:
             return
@@ -94,13 +154,20 @@ class ContextManager:
         if not self.budget.should_compress(used):
             return
         complete, _incomplete = self._split_complete(messages)
-        older = [m for m in complete if m.id != conversation.summary_until_msg_id]
-        if len(older) < 4:
+        complete_ids = {m.id for m in complete}
+        start = 0
+        if conversation.summary_until_msg_id:
+            watermark_index = next(
+                (i for i, m in enumerate(messages) if m.id == conversation.summary_until_msg_id), -1
+            )
+            if watermark_index >= 0:
+                start = watermark_index + 1
+        # 最近原始窗口按总消息数计算；摘要只推进水位线之前的完整消息。
+        end = max(0, len(messages) - settings.context.raw_window_turns * 2)
+        if end <= start:
             return
-        cutoff = max(0, len(complete) - settings.context.raw_window_turns * 2)
-        # 一轮按用户与助手两条消息计，仅保留最近若干轮原始消息。
-        to_summarize = older[:cutoff]
-        if not to_summarize:
+        to_summarize = [m for m in messages[start:end] if m.id in complete_ids]
+        if len(to_summarize) < 4:
             return
         payload = [
             {"role": m.role, "type": m.message_type, "content": _content(m.content)[:2000]}
@@ -112,10 +179,24 @@ class ContextManager:
         for key, value in summary.items():
             if value not in (None, "", [], {}):
                 merged[key] = value
+        result = session.execute(
+            update(ChatConversation)
+            .where(
+                ChatConversation.id == conversation.id,
+                ChatConversation.summary_version == expected_version,
+            )
+            .values(
+                rolling_summary=merged,
+                summary_until_msg_id=to_summarize[-1].id,
+                summary_version=expected_version + 1,
+            )
+        )
+        if result.rowcount == 0:
+            return
         conversation.rolling_summary = merged
         conversation.summary_until_msg_id = to_summarize[-1].id
-        conversation.summary_version += 1
-        session.flush()
+        conversation.summary_version = expected_version + 1
+        session.commit()
 
     async def build(
         self,
@@ -123,11 +204,12 @@ class ContextManager:
         conversation: ChatConversation,
         question: str,
         tool_definitions: list[dict],
+        input_message_id: str = "",
     ) -> list[BaseMessage]:
         """拼装本次请求的消息序列：系统提示 + 历史摘要 + 最近原始消息 + 当前问题。
 
-        先尝试压缩，再从摘要水位线之后取消息；未收到结果的工具调用会被跳过，
-        避免重复送入已摘要内容，也避免构造出不完整的工具调用协议。
+        input_message_id 对应本轮已落库的用户问题，构建历史时必须排除，否则问题会重复
+        送入模型。裁剪后再按调用批次重建，确保工具调用与结果成对出现。
         """
         await self.maybe_compress(session, conversation)
         messages: list[BaseMessage] = [SystemMessage(content=SYSTEM_PROMPT)]
@@ -137,20 +219,15 @@ class ContextManager:
                 SystemMessage(content="历史摘要（来自已压缩的对话）:\n" + json.dumps(summary, ensure_ascii=False))
             )
         rows = conversation_messages(session, conversation.id)
+        if input_message_id:
+            rows = [row for row in rows if row.id != input_message_id]
         if conversation.summary_until_msg_id:
             indexes = [i for i, row in enumerate(rows) if row.id == conversation.summary_until_msg_id]
             if indexes:
                 rows = rows[indexes[0] + 1 :]
         rows = rows[-(settings.context.raw_window_turns * 3) :]
-        # 多取候选消息，再由配对检查剔除尚未收到结果的工具调用。
-        _complete, incomplete = self._split_complete(rows)
-        pending_ids = {m.tool_call_id for m in incomplete}
-        for row in rows:
-            if row.tool_call_id in pending_ids and row.message_type == "TOOL_CALL":
-                continue
-            converted = _to_langchain(row)
-            if converted is not None:
-                messages.append(converted)
+        rows = _trim_unpaired(rows)
+        messages.extend(_to_langchain_messages(rows))
         messages.append(HumanMessage(content=question))
         return messages
 

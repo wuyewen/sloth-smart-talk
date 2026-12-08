@@ -43,9 +43,14 @@ def make_understand_node(session: Session, conversation: ChatConversation, emit)
         # 记录构建前的摘要版本，用于识别本次是否触发了上下文压缩。
         version_before = conversation.summary_version
         messages = await context_manager.build(
-            session, conversation, state["question"], definitions
+            session,
+            conversation,
+            state["question"],
+            definitions,
+            input_message_id=state.get("input_message_id", ""),
         )
         if conversation.summary_version != version_before:
+            session.commit()
             await emit(
                 "context_compressed",
                 {
