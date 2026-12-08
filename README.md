@@ -45,12 +45,13 @@ MCP Server A / B / C  →  业务数据源
 
 ## 快速开始
 
-环境要求：Python 3.10+、Node.js 18+；MySQL 8+/PostgreSQL 14+（生产）或本地 SQLite。
+环境要求：Python 3.10+、Node.js 18+；MySQL 8+/PostgreSQL 14+（生产）或本地 SQLite。CI 与 Docker 使用 Python 3.12，`requirements.lock.txt` 基于该版本生成。
 
 ```bash
-# 1. Python 依赖
+# 1. Python 依赖（可复现安装）
 python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements.lock.txt
+# 如需使用最新兼容版本，可改为：pip install -r requirements.txt
 
 # 2. 前端依赖
 cd web && npm install && cd ..
@@ -198,6 +199,16 @@ SMART_TALK_ENV=development python -m pytest --cov=app --cov-report=term-missing
 ```
 
 测试覆盖 Schema 规范化、命名空间路由、加密与脱敏、Result Guard、上下文摘要、MCP 协议客户端、Agent/API 链路、启动配置和认证边界。已有数据库升级必须人工执行 DDL，测试会验证启动过程不会自动修改版本一致的数据库结构。
+
+## 版本管理
+
+版本号以 `pyproject.toml` 的 `[project].version` 为唯一来源，后端运行时直接读取该文件。升级版本后执行：
+
+```bash
+python scripts/sync_version.py
+```
+
+CI 会通过 `python scripts/sync_version.py --check` 校验前端 `web/package.json` 与 `web/package-lock.json` 是否同步。
 
 ## Docker
 
