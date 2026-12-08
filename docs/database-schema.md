@@ -3,7 +3,7 @@
 ## 口径
 
 - `app/database/models.py` 是表结构的唯一事实来源，本文档是它的可读快照。
-- 当前 schema 版本：`1`，定义在 `app/database/engine.py` 的 `SCHEMA_VERSION`。
+- 当前 schema 版本：`2`，定义在 `app/database/engine.py` 的 `SCHEMA_VERSION`。
 - 支持 SQLite、MySQL 8+、PostgreSQL 14+；`VARCHAR(n)` / `TEXT` / `INTEGER` / `BOOLEAN` / `DATETIME` / `JSON` 为 SQLAlchemy 逻辑类型，实际 DDL 由数据库方言决定。
 - 所有 `id` 均为 `VARCHAR(64)` 主键，由应用生成，不是自增列。
 - 所有时间字段写入 naive UTC，来自 `app.database.engine.utcnow()`。
@@ -16,7 +16,7 @@
 - MySQL 8+：[schema_mysql.sql](schema_mysql.sql)
 - PostgreSQL 14+：[schema_postgresql.sql](schema_postgresql.sql)
 
-上述文件基于 `app/database/models.py` 生成，包含 15 张表（含 `schema_version`）、6 个索引和版本记录 `1`。仅用于空库初始化或人工重建；已有库请先备份，再按下方“人工升级”流程处理。
+上述文件基于 `app/database/models.py` 生成，包含 15 张表（含 `schema_version`）、6 个索引和版本记录 `2`。仅用于空库初始化或人工重建；已有库请先备份，再按下方“人工升级”流程处理。
 
 ## 启动与变更流程
 
@@ -51,6 +51,18 @@
 
 6. 部署新代码。
 
+### v1 → v2：MCP Server 敏感配置加密
+
+新增两个密文列，已有明文配置保持可读；之后通过管理界面重新保存一次配置，敏感键值会写入密文列：
+
+```sql
+ALTER TABLE mcp_server_config ADD COLUMN env_encrypted TEXT NOT NULL DEFAULT '';
+ALTER TABLE mcp_server_config ADD COLUMN headers_encrypted TEXT NOT NULL DEFAULT '';
+UPDATE schema_version SET version = '2';
+```
+
+SQLite、MySQL 8+、PostgreSQL 14+ 均可用上述语句。
+
 如果旧库是在引入 `schema_version` 之前创建的，先补标记再启动：
 
 ```sql
@@ -72,7 +84,7 @@ INSERT INTO schema_version (version) VALUES ('1');
 
 | 字段 | 类型 | 空 | 说明 |
 | --- | --- | --- | --- |
-| `version` | `VARCHAR(32)` | 否 | 主键，当前值 `1` |
+| `version` | `VARCHAR(32)` | 否 | 主键，当前值 `2` |
 
 ## 账号与模型配置
 
@@ -132,13 +144,15 @@ INSERT INTO schema_version (version) VALUES ('1');
 | `endpoint_url` | `VARCHAR(1024)` | 否 | `""` | HTTP 端点 |
 | `command` | `VARCHAR(512)` | 否 | `""` | STDIO 命令 |
 | `args` | `JSON` | 否 | `[]` | STDIO 参数 |
-| `env` | `JSON` | 否 | `{}` | STDIO 环境变量 |
+| `env` | `JSON` | 否 | `{}` | STDIO 非敏感环境变量明文 |
+| `env_encrypted` | `TEXT` | 否 | `""` | STDIO 敏感环境变量密文（AES-256-GCM） |
 | `working_dir` | `VARCHAR(512)` | 否 | `""` | STDIO 工作目录 |
 | `timeout_ms` | `INTEGER` | 否 | `15000` | 调用超时（毫秒） |
 | `failure_threshold` | `INTEGER` | 否 | `5` | 熔断失败阈值 |
 | `permission_mode` | `VARCHAR(32)` | 否 | `confirm_write` | 权限模式 |
 | `auth_method_id` | `VARCHAR(64)` | 是 | — | 引用 `auth_method.id`，无数据库外键 |
-| `headers` | `JSON` | 否 | `{}` | 静态请求头 |
+| `headers` | `JSON` | 否 | `{}` | 非敏感静态请求头明文 |
+| `headers_encrypted` | `TEXT` | 否 | `""` | 敏感静态请求头密文（AES-256-GCM） |
 | `enabled` | `BOOLEAN` | 否 | `true` | 是否启用 |
 | `status` | `VARCHAR(32)` | 否 | `DISCONNECTED` | 连接状态 |
 | `last_error` | `TEXT` | 否 | `""` | 最近错误 |

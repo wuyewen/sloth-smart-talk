@@ -10,6 +10,7 @@ from app.mcp.auth.base import ApiKeyAuth, AuthProvider, BearerAuth, StaticHeader
 from app.mcp.auth.method_service import load_config
 from app.mcp.auth.oauth2 import OAuth2Auth
 from app.mcp.errors import McpError
+from app.security.encryption import read_sensitive_map
 
 
 class AuthManager:
@@ -28,7 +29,8 @@ class AuthManager:
     def _build(server: MCPServerConfig, session: Session) -> AuthProvider:
         """按认证类型分发；CUSTOM_HEADER 会合并服务器静态头与方法配置头。"""
 
-        auth_type, config, headers = load_config(session, server.auth_method_id, server.headers)
+        headers = read_sensitive_map(server.headers, server.headers_encrypted)
+        auth_type, config, headers = load_config(session, server.auth_method_id, headers)
         if auth_type == "NONE":
             return StaticHeaderAuth(headers)
         if auth_type == "API_KEY":

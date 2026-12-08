@@ -21,7 +21,7 @@ _SessionLocal: sessionmaker[Session] | None = None
 
 # 仅当 app.database.models 的表结构变化时才递增。已有库不会自动迁移，
 # 人工处理步骤见 docs/database-schema.md。
-SCHEMA_VERSION = "1"
+SCHEMA_VERSION = "2"
 SCHEMA_VERSION_TABLE = "schema_version"
 
 

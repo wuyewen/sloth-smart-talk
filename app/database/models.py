@@ -85,13 +85,15 @@ class MCPServerConfig(Base):
     endpoint_url: Mapped[str] = mapped_column(String(1024), default="", nullable=False)  # 连接前经 SSRF 校验
     command: Mapped[str] = mapped_column(String(512), default="", nullable=False)  # STDIO 命令须在白名单内
     args: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
-    env: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    env: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)  # 非敏感环境变量明文
+    env_encrypted: Mapped[str] = mapped_column(Text, default="", nullable=False)  # 敏感环境变量 AES-256-GCM 密文
     working_dir: Mapped[str] = mapped_column(String(512), default="", nullable=False)
     timeout_ms: Mapped[int] = mapped_column(Integer, default=15000, nullable=False)
     failure_threshold: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
     permission_mode: Mapped[str] = mapped_column(String(32), default="confirm_write", nullable=False)  # read_only / confirm_write
     auth_method_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    headers: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)  # 可能含敏感值，展示前需脱敏
+    headers: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)  # 非敏感静态头明文
+    headers_encrypted: Mapped[str] = mapped_column(Text, default="", nullable=False)  # 敏感静态头 AES-256-GCM 密文
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     status: Mapped[str] = mapped_column(String(32), default="DISCONNECTED", nullable=False)
     last_error: Mapped[str] = mapped_column(Text, default="", nullable=False)

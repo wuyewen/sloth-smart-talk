@@ -14,6 +14,7 @@ from app.mcp.auth.method_service import AUTH_TYPES
 from app.mcp.discovery import validate_alias
 from app.mcp.errors import McpError
 from app.mcp.registry import tool_registry
+from app.security.encryption import encrypt_json, split_sensitive
 from app.security.permission import VALID_RISKS
 from app.security.sanitizer import mask_secrets
 from app.security.ssrf import resolve_and_validate, validate_stdio_command
@@ -47,16 +48,27 @@ def _validate_payload(session: Session, payload: dict, creating: bool = True) ->
 
 
 def _apply(server: MCPServerConfig, payload: dict) -> None:
-    """写回允许变更的字段，并把状态重置为 DISCONNECTED 等待重新发现。"""
+    """写回允许变更的字段；敏感 env/headers 单独加密，并把状态重置为 DISCONNECTED。"""
 
     fields = (
         "name", "server_alias", "domain_description", "transport_type", "endpoint_url",
-        "command", "args", "env", "working_dir", "timeout_ms", "failure_threshold",
-        "permission_mode", "auth_method_id", "headers", "enabled",
+        "command", "args", "working_dir", "timeout_ms", "failure_threshold",
+        "permission_mode", "auth_method_id", "enabled",
     )
     for field in fields:
         if field in payload:
             setattr(server, field, payload[field])
+    # 敏感值不回显给前端；未重新提供敏感键时保留原密文，避免编辑其它字段导致凭据丢失。
+    if "env" in payload:
+        plain, sensitive = split_sensitive(payload["env"])
+        server.env = plain
+        if sensitive:
+            server.env_encrypted = encrypt_json(sensitive)
+    if "headers" in payload:
+        plain, sensitive = split_sensitive(payload["headers"])
+        server.headers = plain
+        if sensitive:
+            server.headers_encrypted = encrypt_json(sensitive)
     server.status = "DISCONNECTED"
 
 
@@ -96,6 +108,8 @@ def create_server(session: Session, payload: dict) -> MCPServerConfig:
     _validate_payload(session, payload, creating=True)
     if any(row.server_alias == payload["server_alias"] for row in list_servers(session)):
         raise ValueError("server_alias 已存在")
+    env_plain, env_sensitive = split_sensitive(payload.get("env") or {})
+    headers_plain, headers_sensitive = split_sensitive(payload.get("headers") or {})
     server = MCPServerConfig(
         id="",
         name=payload.get("name") or payload["server_alias"],
@@ -105,13 +119,15 @@ def create_server(session: Session, payload: dict) -> MCPServerConfig:
         endpoint_url=payload.get("endpoint_url", ""),
         command=payload.get("command", ""),
         args=payload.get("args") or [],
-        env=payload.get("env") or {},
+        env=env_plain,
+        env_encrypted=encrypt_json(env_sensitive) if env_sensitive else "",
         working_dir=payload.get("working_dir", ""),
         timeout_ms=int(payload.get("timeout_ms") or settings.mcp.default_timeout_ms),
         failure_threshold=int(payload.get("failure_threshold") or settings.mcp.failure_threshold),
         permission_mode=payload.get("permission_mode", "confirm_write"),
         auth_method_id=payload["auth_method_id"],
-        headers=payload.get("headers") or {},
+        headers=headers_plain,
+        headers_encrypted=encrypt_json(headers_sensitive) if headers_sensitive else "",
         enabled=bool(payload.get("enabled", True)),
         status="DISCONNECTED",
         last_error="",

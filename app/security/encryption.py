@@ -6,6 +6,7 @@ import base64
 import binascii
 import json
 import os
+import re
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
@@ -98,3 +99,29 @@ def decrypt_json(ciphertext: str) -> object:
     if not ciphertext:
         return {}
     return json.loads(decrypt(ciphertext))
+
+
+SENSITIVE_KEY = re.compile(
+    r"(token|secret|password|passwd|api[_-]?key|authorization|credential|private[_-]?key|access[_-]?key)",
+    re.IGNORECASE,
+)
+
+
+def split_sensitive(mapping: dict | None) -> tuple[dict, dict]:
+    """按键名拆分配置：敏感值交给调用方加密，非敏感值继续以明文 JSON 保存。"""
+    plain: dict = {}
+    sensitive: dict = {}
+    for key, value in (mapping or {}).items():
+        target = sensitive if SENSITIVE_KEY.search(str(key)) else plain
+        target[str(key)] = value
+    return plain, sensitive
+
+
+def read_sensitive_map(plain: dict | None, encrypted: str) -> dict:
+    """合并明文配置与解密后的敏感配置；密文损坏时抛出而不静默使用明文。"""
+    merged = dict(plain or {})
+    if encrypted:
+        decrypted = decrypt_json(encrypted)
+        if isinstance(decrypted, dict):
+            merged.update(decrypted)
+    return merged
